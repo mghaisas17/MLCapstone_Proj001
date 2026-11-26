@@ -1,1 +1,16 @@
 AGENTS.md
+.DS_Store
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+venv/
+.venv/
+*.pkl
+*.parquet
+*.npz
+Mark/data/
+Mark/ported_pipeline/data/
+Mark/ported_pipeline/cache/
+Mark/ported_pipeline/results/
+Mark/ported_pipeline/anomaly/data/
+Mark/ported_pipeline/anomaly/results/

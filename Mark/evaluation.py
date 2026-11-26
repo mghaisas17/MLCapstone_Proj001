@@ -26,8 +26,13 @@ class AnomalyEvaluator:
             fwd_max_exc = pd.concat([max_up, max_down], axis=1).max(axis=1)
             self.df[f'{lag}m_fwd_max_exc'] = fwd_max_exc
             
+            # Forward Volume Spike
+            fwd_vol = self.df['volume'].rolling(window=lag).sum().shift(-lag)
+            self.df[f'{lag}m_fwd_vol'] = fwd_vol
+            
             self.baseline_metrics[lag] = {
-                'mean_abs_ret': fwd_abs_ret.mean()
+                'mean_abs_ret': fwd_abs_ret.mean(),
+                'mean_vol': fwd_vol.mean()
             }
             
     def _debounce_anomalies(self, anomaly_timestamps):
@@ -60,14 +65,18 @@ class AnomalyEvaluator:
             fwd_abs_ret = events_df[f'{lag}m_fwd_abs_ret'].dropna()
             fwd_max_exc = events_df[f'{lag}m_fwd_max_exc'].dropna()
             
+            fwd_vol = events_df[f'{lag}m_fwd_vol'].dropna()
+            
             if len(fwd_abs_ret) == 0:
                 continue
                 
             mean_abs_ret = fwd_abs_ret.mean()
             mean_max_exc = fwd_max_exc.mean()
+            mean_vol = fwd_vol.mean()
             
             base = self.baseline_metrics[lag]
             vol_multiplier = mean_abs_ret / base['mean_abs_ret'] if base['mean_abs_ret'] > 0 else 1.0
+            vol_spike_mult = mean_vol / base['mean_vol'] if base['mean_vol'] > 0 else 1.0
             
             # --- BOOTSTRAP P-VALUE ON ABSOLUTE RETURN ---
             all_fwd_abs_ret = self.df[f'{lag}m_fwd_abs_ret'].dropna().values
@@ -80,6 +89,7 @@ class AnomalyEvaluator:
                 'Mean Abs Ret': f"{mean_abs_ret*100:.4f}%",
                 'Vol Mult': f"{vol_multiplier:.2f}x",
                 'Max Exc': f"{mean_max_exc*100:.4f}%",
+                'Fwd Volume': f"{vol_spike_mult:.2f}x",
                 'P-Value': f"{p_value:.3f}"
             })
             
@@ -96,7 +106,7 @@ def get_random_intervals(n=10):
     for _ in range(n):
         random_days = np.random.randint(0, (end_date - start_date).days)
         start_ts = start_date + pd.Timedelta(days=random_days)
-        end_ts = start_ts + pd.Timedelta(days=7)
+        end_ts = start_ts + pd.Timedelta(days=14)
         intervals.append((start_ts.strftime('%Y-%m-%d'), end_ts.strftime('%Y-%m-%d')))
     return intervals
 
@@ -111,7 +121,7 @@ if __name__ == "__main__":
         pass
 
     intervals = get_random_intervals(10)
-    _original_print("Generated 10 random 7-day intervals across 2023:")
+    _original_print("Generated 10 random 14-day intervals across 2023:")
     for inv in intervals:
         _original_print(f"  {inv[0]} to {inv[1]}")
     
@@ -122,7 +132,7 @@ if __name__ == "__main__":
         ("SignatureOCSVMDetector", SignatureOCSVMDetector, "taker_buy_base"),
     ]
     
-    raw_results = {f"{name}_{col}": {lag: {'Mean Abs Ret': [], 'Vol Mult': [], 'Max Exc': [], 'P-Value': []} 
+    raw_results = {f"{name}_{col}": {lag: {'Mean Abs Ret': [], 'Vol Mult': [], 'Max Exc': [], 'Fwd Volume': [], 'P-Value': []} 
                                      for lag in [1, 5, 15, 60]} 
                    for name, _, col in configs}
                    
@@ -138,11 +148,20 @@ if __name__ == "__main__":
         
         for name, cls, col in configs:
             config_key = f"{name}_{col}"
-            detector = cls(target_col=col, window=60)
-            detector.fit(df)
-            anomalies = detector.predict(df)
             
-            evaluator = AnomalyEvaluator(df, lags=[1, 5, 15, 60], debounce_window=60)
+            # STRICT OUT-OF-SAMPLE SPLIT (7 days train, 7 days test)
+            split_idx = int(len(df) * 0.5)
+            train_df = df.iloc[:split_idx].copy()
+            test_df = df.iloc[split_idx:].copy()
+            
+            detector = cls(target_col=col, window=60)
+            # 1. Fit on the past
+            detector.fit(train_df)
+            # 2. Predict on the strict future
+            anomalies = detector.predict(test_df)
+            
+            # 3. Evaluate ONLY on the strict future
+            evaluator = AnomalyEvaluator(test_df, lags=[1, 5, 15, 60], debounce_window=60)
             eval_res = evaluator.evaluate(anomalies, n_bootstraps=1000)
             if eval_res is None:
                 continue
@@ -153,6 +172,7 @@ if __name__ == "__main__":
                     raw_results[config_key][lag]['Mean Abs Ret'].append(float(row['Mean Abs Ret'].replace('%', '')) / 100.0)
                     raw_results[config_key][lag]['Vol Mult'].append(float(row['Vol Mult'].replace('x', '')))
                     raw_results[config_key][lag]['Max Exc'].append(float(row['Max Exc'].replace('%', '')) / 100.0)
+                    raw_results[config_key][lag]['Fwd Volume'].append(float(row['Fwd Volume'].replace('x', '')))
                     raw_results[config_key][lag]['P-Value'].append(float(row['P-Value']))
                 except KeyError:
                     pass
@@ -169,7 +189,7 @@ if __name__ == "__main__":
         aggregated = []
         for lag in [1, 5, 15, 60]:
             lag_metrics = {}
-            for metric in ['Mean Abs Ret', 'Vol Mult', 'Max Exc', 'P-Value']:
+            for metric in ['Mean Abs Ret', 'Vol Mult', 'Max Exc', 'Fwd Volume', 'P-Value']:
                 vals = raw_results[config_key][lag][metric]
                 if len(vals) < 3:
                     lag_metrics[metric] = np.nan
@@ -182,6 +202,7 @@ if __name__ == "__main__":
                 'Mean Abs Ret': f"{lag_metrics.get('Mean Abs Ret', 0)*100:.4f}%" if pd.notna(lag_metrics.get('Mean Abs Ret')) else "N/A",
                 'Vol Mult': f"{lag_metrics.get('Vol Mult', 0):.2f}x" if pd.notna(lag_metrics.get('Vol Mult')) else "N/A",
                 'Max Exc': f"{lag_metrics.get('Max Exc', 0)*100:.4f}%" if pd.notna(lag_metrics.get('Max Exc')) else "N/A",
+                'Fwd Volume': f"{lag_metrics.get('Fwd Volume', 0):.2f}x" if pd.notna(lag_metrics.get('Fwd Volume')) else "N/A",
                 'P-Value': f"{lag_metrics.get('P-Value', 0):.3f}" if pd.notna(lag_metrics.get('P-Value')) else "N/A"
             })
             

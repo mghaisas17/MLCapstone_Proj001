@@ -58,38 +58,68 @@ def _day_range(start: pd.Timestamp, end: pd.Timestamp):
         yield d
 
 
+def _format_klines(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["open_time"] = pd.to_datetime(df["open_time"].astype("int64"), unit="ms", utc=True)
+    df = df.set_index("open_time").sort_index()
+    float_cols = [
+        "open", "high", "low", "close", "volume",
+        "quote_asset_volume", "number_of_trades",
+        "taker_buy_base", "taker_buy_quote",
+    ]
+    for col in float_cols:
+        df[col] = df[col].astype(float)
+    df = df[float_cols]
+    df["taker_sell_base"] = df["volume"] - df["taker_buy_base"]
+    df["imbalance"] = df["taker_buy_base"] - df["taker_sell_base"]
+    return df
+
+
+def _is_range_covered(df: pd.DataFrame, start_ts: pd.Timestamp, end_ts: pd.Timestamp) -> bool:
+    if df.empty:
+        return False
+    sub = df.loc[(df.index >= start_ts) & (df.index <= end_ts)]
+    if sub.empty:
+        return False
+    tol = pd.Timedelta(hours=12)
+    if sub.index.min() - start_ts > tol or end_ts - sub.index.max() > tol:
+        return False
+    diffs = sub.index.to_series().diff().dropna()
+    if not diffs.empty and diffs.max() > tol:
+        return False
+    return True
+
+
 def fetch_klines(symbol: str, interval: str, start: str, end: str, use_cache: bool = True) -> pd.DataFrame:
     start_ts, end_ts = pd.Timestamp(start, tz="UTC"), _end_of_day_inclusive(end)
-    cache_path = RAW_DIR / f"{symbol}_{interval}_klines_{start}_{end}.parquet"
-    if use_cache and cache_path.exists():
-        return pd.read_parquet(cache_path)
+    master_path = RAW_DIR / f"{symbol}_{interval}_klines_master.parquet"
+    master_df = pd.read_parquet(master_path) if (use_cache and master_path.exists()) else pd.DataFrame()
+
+    if use_cache and _is_range_covered(master_df, start_ts, end_ts):
+        return master_df.loc[(master_df.index >= start_ts) & (master_df.index <= end_ts)]
 
     frames = []
     for year, month in _month_range(start_ts, end_ts):
+        m_start = max(start_ts, pd.Timestamp(year=year, month=month, day=1, tz="UTC"))
+        m_end = min(end_ts, (pd.Timestamp(year=year, month=month, day=1, tz="UTC") + pd.offsets.MonthEnd(1)).replace(hour=23, minute=59, second=59))
+        if use_cache and _is_range_covered(master_df, m_start, m_end):
+            continue
         url = f"{BASE_URL}/monthly/klines/{symbol}/{interval}/{symbol}-{interval}-{year:04d}-{month:02d}.zip"
         df = _download_zip_csv(url, KLINE_COLUMNS)
         if df is not None:
-            frames.append(df)
-    if not frames:
+            frames.append(_format_klines(df))
+
+    if frames:
+        new_data = pd.concat(frames)
+        master_df = pd.concat([master_df, new_data]) if not master_df.empty else new_data
+        master_df = master_df[~master_df.index.duplicated(keep="first")].sort_index()
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        master_df.to_parquet(master_path)
+
+    result = master_df.loc[(master_df.index >= start_ts) & (master_df.index <= end_ts)]
+    if result.empty:
         raise RuntimeError(f"No Binance klines found for {symbol} {interval} in [{start}, {end}]")
-
-    klines = pd.concat(frames, ignore_index=True)
-    klines["open_time"] = pd.to_datetime(klines["open_time"].astype("int64"), unit="ms", utc=True)
-    klines = klines.set_index("open_time").sort_index()
-    klines = klines.loc[(klines.index >= start_ts) & (klines.index <= end_ts)]
-    float_cols = ["open", "high", "low", "close", "volume", 
-                  "quote_asset_volume", "number_of_trades", 
-                  "taker_buy_base", "taker_buy_quote"]
-    for col in float_cols:
-        klines[col] = klines[col].astype(float)
-    klines = klines[float_cols]
-    
-    klines['taker_sell_base'] = klines['volume'] - klines['taker_buy_base']
-    klines['imbalance'] = klines['taker_buy_base'] - klines['taker_sell_base']
-
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    klines.to_parquet(cache_path)
-    return klines
+    return result
 
 
 def fetch_trades(symbol: str, start: str, end: str, use_cache: bool = True) -> pd.DataFrame:

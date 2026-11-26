@@ -1,0 +1,8 @@
+data/
+cache/
+results/
+results_quick/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.DS_Store
