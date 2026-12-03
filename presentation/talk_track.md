@@ -1,0 +1,46 @@
+# Talking script: anomaly detection and volatility forecasting
+About 10 minutes. Slide numbers match the deck.
+
+## Slide 5: Divider: Anomaly detection
+
+My first part is anomaly detection. The usual way to judge an anomaly detector is to ask whether it flags crashes. But volatility clusters, so almost any score that tracks volatility will look good on that test. I asked a harder question: does a signature-based anomaly score tell us something a standard volatility model does not already know?
+
+## Slide 6: The question: what does HAR miss?
+
+Here is the idea in one picture. The black line is Bitcoin's realized volatility over the next week, through 2022. The teal line is what HAR predicted. HAR is the standard volatility model: it forecasts tomorrow's volatility from the last day, week and month. Most of the time it tracks well. But on some days, the red dots, volatility comes in far above the forecast. We call the worst 20% of these misses "surprises". My question is: can a path-signature anomaly score rank those surprise days above normal days? I measure that with AUC: 0.5 means no better than a coin flip, 1.0 is perfect.
+
+## Slide 7: Setup: same detectors, with and without signatures
+
+The pipeline has four steps. Take a recent window of bars, turn it into a path with return, volume, range and order-flow channels, compute its signature, which is a fixed-length summary of the path's shape, and feed that to an anomaly detector. I used four standard detectors. The key design choice: every detector is also run on signature-free inputs, raw lags and summary statistics of the same window. So if the signature version wins, it is because of the signature. I tested Bitcoin at one hour, one day and seven days, and EUR/USD at one and five days. To keep it honest, I tried about 250 setups, picked the best on the first two time folds, and judged it only once on the last, unseen fold. To pass, the signature detector has to beat the best signature-free detector there.
+
+## Slide 8: Result: little signal beyond HAR
+
+Here is the main result. Each pair of bars is one market and horizon, measured on the unseen test fold. Teal is the best signature detector, rust is the best signature-free detector, and the black line is 0.5, which means no information beyond HAR. Everything sits close to that line: AUCs between about 0.48 and 0.58. Only one test passed: Bitcoin at one day, where the signature detector scored 0.58 against 0.54. Even that is borderline, because the confidence interval for the difference includes zero. At one hour and seven days on Bitcoin, and at both horizons on EUR/USD, the signature detector did not beat the simpler alternative. So the honest answer is: signature anomaly scores add very little beyond what HAR already knows.
+
+## Slide 9: Signatures can see shape
+
+So is the method broken? No. This slide shows why. The black line is a real month of Bitcoin. The rust line uses exactly the same daily returns, just reordered into a V: all the down days first, then the up days. Volatility, skew and the final return are identical; only the order differs. Standard statistics cannot tell these apart. Signature detectors catch these reordered paths almost perfectly, with AUC near 1.0, while the signature-free detectors score 0.6 to 0.9. So signatures really do see path shape. The problem is that, in real markets, the shape of the recent path rarely predicts a volatility surprise. Consistent with that, when I added the anomaly score to the volatility forecast, it improved on a bias-corrected HAR by only 0.8 percent at one day, and not at all at seven days or on EUR/USD.
+
+## Slide 10: Divider: Volatility forecasting
+
+The second part asks a more direct question. Forget anomalies: can signatures of the recent path simply forecast volatility better than HAR? I tested this on Bitcoin at five horizons and on four currency pairs.
+
+## Slide 11: Setup: beat HAR on the same days
+
+The setup is a fair race. The target is realized volatility over the next period. HAR, the industry benchmark, forecasts it from past volatility over the last day, week and month. The signature model takes the recent path, with price, volume and range, computes its signature, roughly 400 features, and fits a ridge regression. The important part is the controls. They see the same recent path but without the signature: either the raw lagged values, with exactly the same number of features, or hand-built statistics. If the signature model beats HAR but the controls do just as well, the gain is about the data, not the signature. I ran this on Bitcoin from five minutes to thirty days and on four major currency pairs at one and five days. Everything is tested out of sample over three periods from 2018 to 2026, and I report the percentage reduction in forecast error versus HAR, with a significance test.
+
+## Slide 12: Bitcoin: signatures beat HAR at daily horizons
+
+On Bitcoin, the signature model beats HAR at daily horizons: about 8 percent lower error at one day, and about 13 percent at seven and thirty days. These gains are statistically significant and they hold in all three test periods, which cover very different markets: the 2018 bear market and COVID, the 2021 boom and the 2022 crashes, and the calmer recent period. Intraday it is different. At five minutes the gain is small and not significant, and at one hour HAR is tied for the best model. So the recent path adds the most when we forecast further ahead.
+
+## Slide 13: Is it really the signature?
+
+So is the gain really coming from the signature? Same ridge model, same days, only the inputs change. Against hand-built statistics like realized variance and range at several lookbacks, the signature wins clearly, by 9 to 22 percent. But against the raw lagged path with the same number of features, it is a tie: none of those differences is significant. So the real gain comes from giving the model the detailed recent path. The signature is a good way to summarise it, but not the only way. One more piece: HAR systematically overshoots volatility by around 20 percent. If you simply remove that bias, HAR catches up with the signature model at one day. The signature model's edge is clearest at seven and thirty days.
+
+## Slide 14: Four FX pairs: no reliable gain over HAR
+
+Finally, FX. I ran the same model on EUR/USD, GBP/USD, USD/JPY and AUD/USD. On the left, the signature model against HAR for each pair: everything is within a couple of percent of zero, and no pair reliably beats HAR, especially once HAR's bias is removed. The chart on the right explains why. It asks a simpler question: does hourly data help even HAR itself? On Bitcoin, yes, by 5 to 7 percent. On all four currency pairs, essentially no. At one- and five-day horizons, the hourly path in FX contains little that the daily volatility history doesn't already have, so no path-based model, signature or not, has much to work with.
+
+## Slide 15: Takeaways
+
+To wrap up my part. For anomaly detection: signatures genuinely see path shape, but that shape barely predicts volatility surprises beyond HAR; only one of five tests passed. For Bitcoin volatility, a model fed the recent path beats HAR by 8 to 13 percent at daily horizons, consistently over time, though raw lags of the path do about as well, so the information in the path is what matters. For FX, the hourly path holds little extra information, so nothing beats a bias-corrected HAR. The natural next step is a target that depends on the order of returns, like drawdown, where signatures should have the biggest advantage, plus longer FX horizons and pooling pairs to get more data.
