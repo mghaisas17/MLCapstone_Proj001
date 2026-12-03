@@ -359,6 +359,48 @@ contains little that the daily volatility history doesn't already have, so no pa
 has much to work with.
 """, fx.notes_slide.notes_text_frame.text)
 
+# ---------- 8b. cross-asset interactions
+SRC_MARK = "Mark/plots/pair_eth_vol_skill_comparison_1d_7d_2017_2026.png and pair_eth_drawdown_skill_comparison_1d_7d_2017_2026.png; Mark/ported_pipeline/run_pair_eth_2017_2026.py"
+s = content_slide("Does adding other assets help?",
+                  "Interaction terms: give the model a second asset's path alongside the asset's own path.", "")
+text(s, 0.667, 2.0, 5.6, 0.3, "FX, 5-day forecasts: % lower RMSE than HAR", size=13, bold=True, color=INK)
+bar_chart(s, 0.667, 2.3, 5.6, 3.45, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+          [("Own pair", (-0.6, -1.3, -1.2, -3.1)), ("+ dollar factor", (-4.1, -2.8, -4.4, -4.8)), ("+ other three pairs", (-8.1, -6.2, -7.8, -8.5))],
+          [TEAL, SLATE, RUST], vmin=-10, vmax=0, major=2, gap=60, overlap=-5, label_size=9, cat_size=12)
+text(s, 0.667, 5.78, 5.6, 0.3, "Adding one pair at a time: worse in 18 of 24 cases.", size=11, color=GRAY)
+text(s, 6.6, 2.0, 6.07, 0.3, "Bitcoin + Ethereum, BTC volatility: % lower RMSE", size=13, bold=True, color=INK)
+bar_chart(s, 6.6, 2.3, 6.07, 3.45, ["Cross terms vs\nseparate signatures", "BTC + ETH vs\nBTC only", "HAR + ETH vs\nHAR"],
+          [("1 day", (0.6, 0.1, -0.8)), ("7 days", (1.2, -0.5, -4.7))],
+          [TEAL, SLATE], vmin=-6, vmax=2, major=2, gap=70, overlap=-5, label_size=10, cat_size=11)
+text(s, 6.6, 5.78, 6.07, 0.3, "BTC–ETH study by Mark. Drawdown targets: all within ±1.5%.", size=11, color=GRAY)
+callout(s, 0.667, 6.15, 12.0, 0.55,
+        [("Mostly no. ", {"bold": True}),
+         ("Other assets add noise in FX and about 1% in crypto. An asset's own path carries most of the information.", {"bold": False})], size=13)
+notes(s, """
+A natural follow-up: if one asset's path helps, does adding related assets help more? These are interaction terms:
+the signature of a joint path picks up how two assets move together, for example one leading the other.
+On the left, my FX test. Each bar is the signature model against HAR at five days. Teal uses only the pair's own path.
+Adding a dollar factor makes every pair worse, and adding the other three pairs' paths makes them worse again, by 6 to
+8 percent. Adding pairs one at a time was worse in 18 of 24 cases. More channels mean hundreds of extra signature
+features on only about 3,300 training days, so the model fits noise.
+On the right, Mark ran the same pipeline on Bitcoin and Ethereum, forecasting Bitcoin's volatility. The cross terms
+add about 1 percent over two separate signatures, small but significant. Adding Ethereum on top of Bitcoin's own
+signature makes no real difference, and adding Ethereum's volatility to HAR actually hurts, by almost 5 percent at
+seven days. The one strong number: a joint signature beats raw lags of both coins by 11 to 14 percent, so when you do
+combine assets, the signature is a much better summary than raw lags.
+So the answer is mostly no: the asset's own recent path carries most of the forecasting information.
+""", f"""
+Left (FX, own analysis): signature model, % RMSE improvement over daily HAR-RV-L at 5 days, own pair vs adding a dollar factor or the other three pairs' hourly prices. 1-day: own -1.0 to +1.8, + dollar -2.9 to +0.5, + three pairs -4.2 to -1.7. Adding all three pairs is significantly worse than own pair on 5 of 8 pair-horizons; adding a single pair was worse in 18 of 24 combinations, significantly in 13.
+Right (Mark Lee, BTCUSDT + ETHUSDT, Binance 1-minute data aggregated hourly, Aug 2017-Oct 2026, target = BTC realized volatility, Ridge, walk-forward). Values read from Mark's plots (fold-mean % RMSE better, 90% CI, DM p < 0.05 = significant):
+- Pair (joint) signature vs separate BTC and ETH signatures: +0.6% (1d, significant), +1.2% (7d, significant).
+- Pair signature vs BTC-only intraday signature: ~+0.1% (1d) and ~-0.5% (7d), both not significant.
+- HAR-X (HAR + ETH volatility) vs HAR-RV-L: -0.8% (1d, significant), -4.7% (7d, significant); vs calibrated HAR about -10% to -12%.
+- Pair signature vs matched pair lag bank: +10.7% (1d) and +13.7% (7d), both significant.
+- Levy-area-only model: about -21% to -26% vs signature models.
+- BTC max-drawdown target: pair vs separate ~0 at both horizons; HAR-X vs HAR +1.2% (1d, significant), -1.5% (7d, significant); pair vs BTC only +0.8% (1d, significant), ~+0.5% (7d, n.s.); pair vs lag bank +5.0% / +4.0%.
+The plots do not include a direct joint-signature vs HAR comparison.
+Sources: {SRC_FX} (Finding 6); {SRC_MARK}.""")
+
 # ---------- 9. takeaways
 s = content_slide("Takeaways", "Signatures help when the recent path holds information HAR lacks.", "")
 cards = [("LuShapes", "1 of 5", "Anomaly tests passed",
@@ -385,7 +427,7 @@ beats a bias-corrected HAR.
 The natural next step is a target that depends on the order of returns, like drawdown, where signatures should have
 the biggest advantage, plus longer FX horizons and pooling pairs to get more data.
 """, f"""
-Drawdown forecasting is set up in the code but not yet run. FX next steps from the FX report: 22-day horizon, pooled multi-pair model, scheduled-release calendar.
+Drawdown forecasting for Bitcoin alone is set up in the code but not yet run; Mark's BTC-ETH run includes a drawdown target. FX next steps from the FX report: 22-day horizon, pooled multi-pair model, scheduled-release calendar.
 Sources: {SRC_WRITEUP} sections 6.5, 6.6 and 8; {SRC_FX} (Next).""")
 MAIN_COUNT = len(new_slides)
 
