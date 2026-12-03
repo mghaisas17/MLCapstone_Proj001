@@ -333,6 +333,7 @@ s = content_slide("Horizons and asset classes tested",
                   "Each filled cell is a horizon that was actually run. The text gives the window that feeds the signature.\n"
                   "Crisis windows are the five labelled events in configs/horizons.yaml: COVID crash (20 Feb – 30 Apr 2020), "
                   "2021 retail mania run-up and crash (Jan – May 2021), Terra/Luna (May 2022), FTX (Nov 2022) and the 2023 banking crisis (Mar 2023).\n"
+                  "GBP/USD, USD/JPY and AUD/USD anomaly runs are coded (anomaly_fx.ipynb section 8) but the notebook has no saved results for them, so only EUR/USD is shown.\n"
                   "Micro (1,000-trade) and 48-hour intraday feature matrices were built in Study 1 but never scored, so they are not shown.\n"
                   f"Sources: {SRC_WRITEUP} sections 2, 4.1 and 6.2; {SRC_FX}.")
 cols = ["1 hour ahead", "1 day ahead", "5–7 days ahead", "Crisis windows"]
@@ -850,17 +851,23 @@ stat(s, 9.05, 3.4, 3.6, "+9–29%", "from adding signature levels 2 and 3 to lev
 callout(s, 9.05, 4.75, 3.62, 1.5, "Depth 4 ≈ depth 3. A 60-day lookback or dropping the range channel hurt.", size=13)
 text(s, 0.667, 6.35, 8.0, 0.3, "Same Ridge and folds; % change in RMSE against each control, positive is better.", size=11, color=GRAY)
 
-# ---------- V9 FX vs HAR
-s = content_slide("EUR/USD: nothing beats bias-corrected HAR",
-                  "The hourly path carries information about Bitcoin volatility, but almost none for the four FX pairs.",
-                  "Left: EUR/USD, % lower RMSE than daily HAR-RV-L, mean over 3 walk-forward test folds. Neither path model differs significantly from HAR (DM p = 0.36 and 0.06 for the signature).\n"
-                  "Right: HAR fed with hourly realized volatility vs HAR on daily volatility. On Bitcoin the hourly path carries real information; on all four FX pairs it carries almost none, which caps what any path model can do.\n"
-                  "The one EUR/USD model that beats HAR at 1 day (multiscale statistics, +2.8%) is no better than HAR with its bias removed (+2.5%, p = 0.65).\n"
-                  f"Sources: {SRC_FX} (Finding 1).")
-text(s, 0.667, 2.0, 5.6, 0.3, "EUR/USD: % lower RMSE than daily HAR", size=13, bold=True, color=INK)
-bar_chart(s, 0.667, 2.3, 5.6, 3.75, ["1 day", "5 days"],
-          [("Hourly-path signature", (-1.2, -4.6)), ("HAR on hourly RV", (-0.4, -1.4)), ("HAR, bias removed", (2.5, 1.6))],
-          [TEAL, GRAY, "C3CCC6"], vmin=-6, vmax=4, major=2, gap=70, overlap=-5, label_size=10, cat_size=12)
+# ---------- V9 FX vs HAR, all four pairs
+s = content_slide("Four FX pairs: no reliable gain over HAR",
+                  "The same signature model on EUR/USD, GBP/USD, USD/JPY and AUD/USD. The hourly path adds little in FX.",
+                  "Left: signature model on each pair's own hourly path (original price, activity and range channels, standardised inputs capped at ±5 SD), "
+                  "% lower RMSE than daily HAR-RV-L, mean over 3 walk-forward folds. Range −3.1% to +1.8%; none beats HAR reliably. "
+                  "No pair beats HAR with its bias removed, in any variant.\n"
+                  "EUR/USD detail (main run): signature −1.2% (1d) and −4.6% (5d) vs HAR, DM p = 0.36 and 0.06; HAR with bias removed +2.5% and +1.6%. "
+                  "The one EUR/USD model that beats HAR at 1 day (multiscale statistics, +2.8%) is no better than bias-removed HAR (+2.5%, p = 0.65).\n"
+                  "EUR/USD-specific channels (time-of-day-adjusted price and range, abnormal bid-ask spread) made forecasts slightly worse: "
+                  "1 day +1.7% original vs −8.4% to 0.0% adjusted.\n"
+                  "Right: HAR fed with hourly realized volatility vs HAR on daily volatility. On Bitcoin the hourly path carries real information; "
+                  "on all four FX pairs it carries almost none, which caps what any path model can do.\n"
+                  f"Sources: {SRC_FX} (Findings 1, 3 and 6); vol_experiments_fx/vol_fx.ipynb sections 9-10.")
+text(s, 0.667, 2.0, 5.6, 0.3, "Signature model vs daily HAR: % lower RMSE", size=13, bold=True, color=INK)
+bar_chart(s, 0.667, 2.3, 5.6, 3.75, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+          [("1 day", (1.8, -1.0, -0.1, -0.8)), ("5 days", (-0.6, -1.3, -1.2, -3.1))],
+          [TEAL, SLATE], vmin=-4, vmax=3, major=1, gap=70, overlap=-5, label_size=10, cat_size=12)
 text(s, 6.6, 2.0, 6.07, 0.3, "Does hourly data help HAR itself? % vs daily HAR", size=13, bold=True, color=INK)
 ch = bar_chart(s, 6.6, 2.3, 6.07, 3.75,
                ["BTC · 1 day", "BTC · 7 days", "BTC · 30 days", "EUR · 1 day", "EUR · 5 days", "GBP · 1 day", "GBP · 5 days",
@@ -870,8 +877,8 @@ ch = bar_chart(s, 6.6, 2.3, 6.07, 3.75,
 for i in range(3):
     p = ch.plots[0].series[0].points[i]; p.format.fill.solid(); p.format.fill.fore_color.rgb = C(TEAL)
 callout(s, 0.667, 6.15, 12.0, 0.55,
-        [("Why FX differs: ", {"bold": True}),
-         ("at 1 and 5 days the FX hourly path holds little that the daily volatility history doesn't already contain.", {"bold": False})], size=13)
+        [("No pair beats bias-corrected HAR. ", {"bold": True}),
+         ("At 1 and 5 days the FX hourly path holds little the daily volatility history doesn't already contain.", {"bold": False})], size=13)
 
 # ---------- V10 FX lags + direction
 s = content_slide("Signatures beat raw lags, not direction calls",
@@ -884,12 +891,13 @@ s = content_slide("Signatures beat raw lags, not direction calls",
                   "A neural network on the signature did much worse than Ridge on both assets (−59% and −42% vs HAR on EUR/USD).\n"
                   f"Sources: {SRC_FX} (Findings 2 and 4).")
 text(s, 0.667, 2.0, 5.5, 0.3, "Signature vs raw hourly lags: % lower RMSE", size=13, bold=True, color=INK)
-ch = bar_chart(s, 0.667, 2.3, 5.5, 3.8, ["BTC · 1 day", "BTC · 7 days", "EUR · 1 day", "EUR · 5 days", "JPY · 1 day", "JPY · 5 days",
+ch = bar_chart(s, 0.667, 2.3, 5.5, 3.6, ["BTC · 1 day", "BTC · 7 days", "EUR · 1 day", "EUR · 5 days", "JPY · 1 day", "JPY · 5 days",
                                          "AUD · 1 day", "AUD · 5 days"],
                [("Signature vs raw lags", (12.5, 13.6, 5.7, 10.4, 8.5, 11.1, 9.7, 12.4))], [TEAL],
                horizontal=True, legend=False, vmin=0, vmax=16, major=4, gap=35, label_size=10, size=10.5)
 for i in (0, 1):
     p = ch.plots[0].series[0].points[i]; p.format.fill.solid(); p.format.fill.fore_color.rgb = C(SLATE)
+text(s, 0.667, 5.95, 5.5, 0.25, "GBP/USD left out: its uncapped runs were dominated by the Brexit vote.", size=10.5, color=GRAY)
 text(s, 6.5, 2.0, 6.17, 0.3, "Direction AUC: will volatility rise? (0.5 = coin flip)", size=13, bold=True, color=INK)
 bar_chart(s, 6.5, 2.3, 6.17, 3.8, ["EUR · 1d", "GBP · 1d", "JPY · 1d", "AUD · 1d", "EUR · 5d", "GBP · 5d", "JPY · 5d", "AUD · 5d"],
           [("Logistic on HAR features", (0.793, 0.787, 0.778, 0.801, 0.745, 0.741, 0.724, 0.718)),
